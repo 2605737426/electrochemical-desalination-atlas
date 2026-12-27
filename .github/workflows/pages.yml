@@ -1,0 +1,58 @@
+name: Publish desalination atlas
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 5'
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+        id: meta
+      - name: Collect and validate public data
+        env:
+          PAGES_URL: ${{ steps.meta.outputs.base_url }}
+        run: |
+          python3 refresh.py
+          node validate.mjs
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: publish
+      - name: Verify published HTML
+        env:
+          URL: ${{ steps.publish.outputs.page_url }}
+        run: |
+          for i in 1 2 3 4; do
+            if curl -fsSL --max-time 20 "$URL" -o "$RUNNER_TEMP/check.html" && grep -Fq 'id="knowledge-data"' "$RUNNER_TEMP/check.html" && grep -Fq '新文献待核对' "$RUNNER_TEMP/check.html"; then
+              exit 0
+            fi
+            sleep 12
+          done
+          exit 1
